@@ -1,0 +1,1516 @@
+name: Build WakeMind
+on:
+  push:
+    paths: ['.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Write Gradle project and resources
+        run: |
+          mkdir -p WakeMind && cd WakeMind
+          mkdir -p app/src/main/java/com/wakemind/app app/src/test/java/com/wakemind/app
+          mkdir -p app/src/main/res/values app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+            repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+            repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "WakeMind"
+          include(":app")
+          EOF
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+            id("com.android.application") version "8.7.3" apply false
+            id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+            id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+            id("com.google.devtools.ksp") version "2.0.21-1.0.28" apply false
+          }
+          EOF
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          kotlin.code.style=official
+          EOF
+          cat > .gitignore <<'EOF'
+          .gradle/
+          build/
+          local.properties
+          .idea/
+          EOF
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+            id("com.android.application")
+            id("org.jetbrains.kotlin.android")
+            id("org.jetbrains.kotlin.plugin.compose")
+            id("com.google.devtools.ksp")
+          }
+          android {
+            namespace = "com.wakemind.app"
+            compileSdk = 35
+            defaultConfig {
+              applicationId = "com.wakemind.app"
+              minSdk = 26
+              targetSdk = 35
+              versionCode = 1
+              versionName = "1.0"
+            }
+            buildFeatures { compose = true }
+            compileOptions {
+              sourceCompatibility = JavaVersion.VERSION_17
+              targetCompatibility = JavaVersion.VERSION_17
+            }
+            kotlinOptions {
+              jvmTarget = "17"
+              freeCompilerArgs += listOf(
+                "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
+                "-opt-in=androidx.compose.foundation.layout.ExperimentalLayoutApi"
+              )
+            }
+          }
+          dependencies {
+            implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+            implementation("androidx.compose.ui:ui")
+            implementation("androidx.compose.foundation:foundation")
+            implementation("androidx.compose.animation:animation")
+            implementation("androidx.compose.material3:material3")
+            implementation("androidx.compose.material:material-icons-core")
+            implementation("androidx.core:core-ktx:1.15.0")
+            implementation("androidx.activity:activity-compose:1.9.3")
+            implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
+            implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+            implementation("androidx.room:room-runtime:2.6.1")
+            implementation("androidx.room:room-ktx:2.6.1")
+            ksp("androidx.room:room-compiler:2.6.1")
+            implementation("androidx.datastore:datastore-preferences:1.1.1")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+            implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+            testImplementation("junit:junit:4.13.2")
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+            <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+            <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+            <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+            <uses-permission android:name="android.permission.WAKE_LOCK" />
+            <uses-permission android:name="android.permission.VIBRATE" />
+            <uses-permission android:name="android.permission.CAMERA" />
+            <uses-feature android:name="android.hardware.camera" android:required="false" />
+            <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
+            <application
+              android:allowBackup="false"
+              android:icon="@mipmap/ic_launcher"
+              android:label="@string/app_name"
+              android:supportsRtl="true"
+              android:theme="@style/Theme.WakeMind">
+              <activity
+                android:name=".MainActivity"
+                android:exported="true"
+                android:launchMode="singleTop"
+                android:windowSoftInputMode="adjustResize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+              <activity
+                android:name=".AlarmActivity"
+                android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+                android:directBootAware="true"
+                android:excludeFromRecents="true"
+                android:exported="false"
+                android:launchMode="singleTask"
+                android:taskAffinity=""
+                android:windowSoftInputMode="adjustResize" />
+              <service
+                android:name=".AlarmService"
+                android:directBootAware="true"
+                android:exported="false"
+                android:foregroundServiceType="mediaPlayback" />
+              <receiver
+                android:name=".AlarmReceiver"
+                android:directBootAware="true"
+                android:exported="false">
+                <intent-filter>
+                  <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                  <action android:name="android.intent.action.BOOT_COMPLETED" />
+                  <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                  <action android:name="android.intent.action.TIME_SET" />
+                  <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                  <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+                </intent-filter>
+              </receiver>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/res/values/values.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+            <string name="app_name">WakeMind</string>
+            <color name="navy">#0A1024</color>
+            <style name="Theme.WakeMind" parent="android:Theme.Material.NoActionBar">
+              <item name="android:windowBackground">@color/navy</item>
+            </style>
+          </resources>
+          EOF
+          cat > app/src/main/res/drawable/ic_alarm.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+            android:width="108dp" android:height="108dp"
+            android:viewportWidth="108" android:viewportHeight="108">
+            <path android:strokeColor="#A78BFA" android:strokeWidth="6"
+              android:pathData="M54,34 A22,22 0 1,1 53.9,34 Z" />
+            <path android:strokeColor="#60A5FA" android:strokeWidth="5" android:strokeLineCap="round"
+              android:pathData="M54,44 L54,57 L63,62 M34,38 L42,31 M74,38 L66,31" />
+          </vector>
+          EOF
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@color/navy" />
+            <foreground android:drawable="@drawable/ic_alarm" />
+          </adaptive-icon>
+          EOF
+
+      - name: Write data and challenge engine
+        run: |
+          cd WakeMind/app/src/main/java/com/wakemind/app
+          cat > Data.kt <<'EOF'
+          package com.wakemind.app
+
+          import android.content.Context
+          import androidx.datastore.core.DataStore
+          import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+          import androidx.datastore.preferences.core.Preferences
+          import androidx.datastore.preferences.core.edit
+          import androidx.datastore.preferences.core.emptyPreferences
+          import androidx.datastore.preferences.core.intPreferencesKey
+          import androidx.datastore.preferences.core.stringPreferencesKey
+          import androidx.room.Dao
+          import androidx.room.Database
+          import androidx.room.Delete
+          import androidx.room.Entity
+          import androidx.room.Insert
+          import androidx.room.OnConflictStrategy
+          import androidx.room.PrimaryKey
+          import androidx.room.Query
+          import androidx.room.Room
+          import androidx.room.RoomDatabase
+          import java.io.File
+          import java.io.IOException
+          import kotlinx.coroutines.CoroutineScope
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.SupervisorJob
+          import kotlinx.coroutines.flow.Flow
+          import kotlinx.coroutines.flow.catch
+          import kotlinx.coroutines.flow.map
+
+          val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+          @Entity(tableName = "alarms")
+          data class Alarm(
+            @PrimaryKey(autoGenerate = true) val id: Long = 0,
+            val hour: Int = 7,
+            val minute: Int = 0,
+            val days: Int = 0, // Bit 0 is Monday; zero means one time.
+            val enabled: Boolean = true,
+            val name: String = "Alarm",
+            val ringtone: String = "",
+            val volume: Int = 80,
+            val vibrate: Boolean = true,
+            val gradual: Boolean = true,
+            val difficulty: Int = 1,
+            val count: Int = 3,
+            val random: Boolean = true,
+            val types: String = "MATH"
+          ) {
+            fun typeList(): List<ChallengeType> =
+              types.split(",").mapNotNull { n -> ChallengeType.entries.find { it.name == n } }
+          }
+
+          @Entity(tableName = "history")
+          data class WakeEvent(
+            @PrimaryKey(autoGenerate = true) val id: Long = 0,
+            val alarmId: Long,
+            val name: String,
+            val ringAt: Long,
+            val dismissedAt: Long? = null,
+            val challengeMs: Long = 0,
+            val challenges: Int = 0,
+            val mistakes: Int = 0
+          )
+
+          @Dao
+          interface WakeDao {
+            @Query("SELECT * FROM alarms ORDER BY hour, minute")
+            fun alarms(): Flow<List<Alarm>>
+
+            @Query("SELECT * FROM alarms WHERE enabled = 1")
+            suspend fun enabledAlarms(): List<Alarm>
+
+            @Query("SELECT * FROM alarms WHERE id = :id")
+            suspend fun alarm(id: Long): Alarm?
+
+            @Insert(onConflict = OnConflictStrategy.REPLACE)
+            suspend fun save(alarm: Alarm): Long
+
+            @Delete
+            suspend fun delete(alarm: Alarm)
+
+            @Query("UPDATE alarms SET enabled = 0 WHERE id = :id")
+            suspend fun disable(id: Long)
+
+            @Query("SELECT * FROM history ORDER BY ringAt DESC")
+            fun history(): Flow<List<WakeEvent>>
+
+            @Insert
+            suspend fun addEvent(event: WakeEvent): Long
+
+            @Query("UPDATE history SET dismissedAt = :at, challengeMs = :ms, challenges = :count, mistakes = :mistakes WHERE id = :id")
+            suspend fun finishEvent(id: Long, at: Long, ms: Long, count: Int, mistakes: Int)
+
+            @Query("DELETE FROM history")
+            suspend fun clearHistory()
+          }
+
+          @Database(entities = [Alarm::class, WakeEvent::class], version = 1, exportSchema = false)
+          abstract class Db : RoomDatabase() {
+            abstract fun dao(): WakeDao
+
+            companion object {
+              @Volatile private var instance: Db? = null
+
+              // Device-protected storage lets alarms load before the first unlock.
+              fun get(ctx: Context): Db = instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                  ctx.applicationContext.createDeviceProtectedStorageContext(),
+                  Db::class.java,
+                  "wakemind.db"
+                ).build().also { instance = it }
+              }
+            }
+          }
+
+          data class AppSettings(
+            val theme: Int = 1, // 0 system, 1 dark, 2 light
+            val qr: String = "",
+            val difficulty: Int = 1,
+            val count: Int = 3
+          )
+
+          object Prefs {
+            private val THEME = intPreferencesKey("theme")
+            private val QR = stringPreferencesKey("qr")
+            private val DIFFICULTY = intPreferencesKey("difficulty")
+            private val COUNT = intPreferencesKey("count")
+            @Volatile private var store: DataStore<Preferences>? = null
+
+            private fun store(ctx: Context): DataStore<Preferences> = store ?: synchronized(this) {
+              store ?: PreferenceDataStoreFactory.create {
+                File(
+                  ctx.applicationContext.createDeviceProtectedStorageContext().filesDir,
+                  "settings.preferences_pb"
+                )
+              }.also { store = it }
+            }
+
+            fun flow(ctx: Context): Flow<AppSettings> = store(ctx).data
+              .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+              .map { AppSettings(it[THEME] ?: 1, it[QR] ?: "", it[DIFFICULTY] ?: 1, it[COUNT] ?: 3) }
+
+            suspend fun save(ctx: Context, s: AppSettings) {
+              store(ctx).edit {
+                it[THEME] = s.theme
+                it[QR] = s.qr
+                it[DIFFICULTY] = s.difficulty
+                it[COUNT] = s.count
+              }
+            }
+          }
+          EOF
+          cat > Core.kt <<'EOF'
+          package com.wakemind.app
+
+          import java.time.LocalDate
+          import java.time.ZonedDateTime
+          import kotlin.random.Random
+
+          enum class ChallengeType(val label: String) {
+            MATH("Mixed maths"),
+            ADD_SUB("Add & subtract"),
+            MUL_DIV("Multiply & divide"),
+            MEMORY("Number memory"),
+            LOGIC("Logic puzzle"),
+            PATTERN("Patterns"),
+            TYPING("Typing"),
+            QR("Scan code"),
+            SHAKE("Shake phone")
+          }
+
+          val difficultyNames = listOf("Easy", "Medium", "Hard", "Extreme")
+
+          data class Challenge(
+            val type: ChallengeType,
+            val prompt: String,
+            val answer: String = "",
+            val options: List<String> = emptyList(),
+            val target: Int = 0
+          )
+
+          object Challenges {
+            private val phrases = listOf(
+              "I am awake and ready",
+              "Today is a fresh start",
+              "Small steps build strong habits",
+              "My feet are on the floor"
+            )
+            private val longPhrases = listOf(
+              "The morning belongs to people who get out of bed.",
+              "I choose to start this day with focus and energy.",
+              "Discipline today makes tomorrow feel much easier.",
+              "Open the curtains, drink some water, and keep moving."
+            )
+            private val names = listOf("Ava", "Ben", "Cara", "Dan", "Eli", "Fay", "Gus", "Hana")
+            private val week = listOf(
+              "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+            )
+
+            fun plan(alarm: Alarm, available: Set<ChallengeType>, r: Random = Random): List<ChallengeType> {
+              val chosen = if (alarm.random) ChallengeType.entries.toList() else alarm.typeList()
+              val pool = chosen.filter { it in available }.ifEmpty { listOf(ChallengeType.MATH) }
+              if (!alarm.random) return List(alarm.count) { pool[it % pool.size] }
+              val result = mutableListOf<ChallengeType>()
+              while (result.size < alarm.count) result.addAll(pool.shuffled(r))
+              return result.take(alarm.count)
+            }
+
+            fun create(type: ChallengeType, difficulty: Int, qr: String = "", r: Random = Random): Challenge {
+              val d = difficulty.coerceIn(0, 3)
+              return when (type) {
+                ChallengeType.MATH -> {
+                  val a = r.nextInt(3, 8 + d * 8)
+                  val b = r.nextInt(3, 8 + d * 5)
+                  val c = r.nextInt(1, 9 + d * 25)
+                  if (r.nextBoolean() && a * b > c) Challenge(type, "$a × $b − $c", (a * b - c).toString())
+                  else Challenge(type, "$a × $b + $c", (a * b + c).toString())
+                }
+                ChallengeType.ADD_SUB -> addSub(d, r)
+                ChallengeType.MUL_DIV -> {
+                  val a = r.nextInt(2 + d * 5, 10 + d * 20)
+                  val b = r.nextInt(2 + d * 3, 10 + d * 10)
+                  if (r.nextBoolean()) Challenge(type, "$a × $b", (a * b).toString())
+                  else Challenge(type, "${a * b} ÷ $b", a.toString())
+                }
+                ChallengeType.MEMORY -> {
+                  val digits = List(4 + d * 2) { r.nextInt(10) }.joinToString("")
+                  Challenge(type, digits, digits)
+                }
+                ChallengeType.LOGIC -> logic(d, r)
+                ChallengeType.PATTERN -> pattern(d, r)
+                ChallengeType.TYPING -> {
+                  val text = when (d) {
+                    0 -> phrases.random(r)
+                    1 -> longPhrases.random(r)
+                    2 -> longPhrases.random(r) + " " + phrases.random(r)
+                    else -> longPhrases.random(r) + " " + List(8) { "ABCDEFGHJKMNPQRSTUVWXYZ23456789".random(r) }.joinToString("")
+                  }
+                  Challenge(type, text, text)
+                }
+                ChallengeType.QR -> Challenge(type, "Scan your registered code", qr)
+                ChallengeType.SHAKE -> Challenge(type, "Shake your phone", target = listOf(20, 40, 70, 100)[d])
+              }
+            }
+
+            private fun addSub(d: Int, r: Random): Challenge {
+              val low = listOf(5, 20, 100, 200)[d]
+              val high = listOf(40, 100, 500, 1000)[d]
+              val x = r.nextInt(low, high)
+              val y = r.nextInt(low, high)
+              val a = maxOf(x, y)
+              val b = minOf(x, y)
+              if (d == 3) {
+                val c = r.nextInt(low, high)
+                return Challenge(ChallengeType.ADD_SUB, "$a − $b + $c", (a - b + c).toString())
+              }
+              return if (r.nextBoolean()) Challenge(ChallengeType.ADD_SUB, "$a + $b", (a + b).toString())
+              else Challenge(ChallengeType.ADD_SUB, "$a − $b", (a - b).toString())
+            }
+
+            private fun logic(d: Int, r: Random): Challenge {
+              if (r.nextInt(3) == 0) {
+                val start = r.nextInt(7)
+                val steps = r.nextInt(2, listOf(7, 20, 60, 200)[d])
+                return Challenge(
+                  ChallengeType.LOGIC,
+                  "If today is ${week[start]}, what day will it be in $steps days?",
+                  week[(start + steps) % 7],
+                  week
+                )
+              }
+              val order = names.shuffled(r).take(3 + d)
+              val clues = order.zipWithNext { a, b -> "$a is older than $b." }.shuffled(r)
+              val rank = r.nextInt(order.size)
+              val question = when (rank) {
+                0 -> "Who is the oldest?"
+                order.lastIndex -> "Who is the youngest?"
+                else -> "Who is number ${rank + 1}, counting from the oldest?"
+              }
+              return Challenge(
+                ChallengeType.LOGIC, clues.joinToString("\n") + "\n\n" + question, order[rank], order.shuffled(r)
+              )
+            }
+
+            private fun pattern(d: Int, r: Random): Challenge {
+              val a = r.nextInt(1, 10)
+              val s = r.nextInt(2, 6 + d * 3)
+              val seq: List<Int> = when (r.nextInt(if (d == 0) 2 else 4)) {
+                0 -> List(6) { a + it * s }
+                1 -> generateSequence(a) { it * 2 }.take(6).toList()
+                2 -> List(6) { a + it * it * (1 + d) }
+                else -> generateSequence(Pair(a, s)) { Pair(it.second, it.first + it.second) }
+                  .map { it.first }.take(6).toList()
+              }
+              return Challenge(
+                ChallengeType.PATTERN,
+                "What comes next?\n\n" + seq.dropLast(1).joinToString(",  ") + ",  ?",
+                seq.last().toString()
+              )
+            }
+          }
+
+          fun nextTrigger(hour: Int, minute: Int, days: Int, now: ZonedDateTime): ZonedDateTime {
+            for (i in 0L..8L) {
+              val date = now.toLocalDate().plusDays(i)
+              val at = date.atTime(hour, minute).atZone(now.zone)
+              val allowed = days == 0 || ((days shr (date.dayOfWeek.value - 1)) and 1) == 1
+              if (allowed && at.isAfter(now)) return at
+            }
+            error("No trigger time")
+          }
+
+          fun streak(successDays: Set<LocalDate>, today: LocalDate): Int {
+            var day = if (today in successDays) today else today.minusDays(1)
+            var total = 0
+            while (day in successDays) {
+              total++
+              day = day.minusDays(1)
+            }
+            return total
+          }
+          EOF
+          cat > ../../../../test/java/com/wakemind/app/CoreTest.kt <<'EOF'
+          package com.wakemind.app
+
+          import java.time.LocalDate
+          import java.time.ZoneId
+          import java.time.ZonedDateTime
+          import kotlin.random.Random
+          import org.junit.Assert.assertEquals
+          import org.junit.Assert.assertTrue
+          import org.junit.Test
+
+          class CoreTest {
+            // 6 January 2025 was a Monday.
+            private val now = ZonedDateTime.of(2025, 1, 6, 8, 0, 0, 0, ZoneId.of("UTC"))
+
+            @Test fun schedulesLaterToday() {
+              assertEquals(now.withHour(9), nextTrigger(9, 0, 0, now))
+            }
+
+            @Test fun passedTimeMovesToTomorrow() {
+              assertEquals(now.plusDays(1).withHour(7), nextTrigger(7, 0, 0, now))
+            }
+
+            @Test fun weeklyAlarmWaitsAWeek() {
+              assertEquals(now.plusDays(7).withHour(7), nextTrigger(7, 0, 1, now))
+            }
+
+            @Test fun everyDifficultyIsSolvable() {
+              val r = Random(1)
+              repeat(500) {
+                for (type in ChallengeType.entries) for (d in 0..3) {
+                  val c = Challenges.create(type, d, "code", r)
+                  assertTrue(c.answer.isNotBlank() || c.target > 0)
+                  if (c.options.isNotEmpty()) assertTrue(c.answer in c.options)
+                  if (type == ChallengeType.ADD_SUB) assertTrue(c.answer.toInt() >= 0)
+                }
+              }
+            }
+
+            @Test fun planHasRequestedCount() {
+              for (n in listOf(1, 2, 3, 5, 10)) {
+                assertEquals(n, Challenges.plan(Alarm(count = n), setOf(ChallengeType.MATH)).size)
+              }
+            }
+
+            @Test fun streakCountsConsecutiveDays() {
+              val t = LocalDate.of(2025, 1, 6)
+              assertEquals(2, streak(setOf(t, t.minusDays(1), t.minusDays(3)), t))
+            }
+          }
+          EOF
+
+      - name: Write alarm service and active alarm screen
+        run: |
+          cd WakeMind/app/src/main/java/com/wakemind/app
+          cat > AlarmSystem.kt <<'EOF'
+          package com.wakemind.app
+
+          import android.app.AlarmManager
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.ServiceInfo
+          import android.media.AudioAttributes
+          import android.media.AudioManager
+          import android.media.MediaPlayer
+          import android.media.RingtoneManager
+          import android.media.ToneGenerator
+          import android.net.Uri
+          import android.os.Build
+          import android.os.IBinder
+          import android.os.PowerManager
+          import android.os.VibrationEffect
+          import android.os.Vibrator
+          import android.util.Log
+          import androidx.core.app.NotificationCompat
+          import androidx.core.app.ServiceCompat
+          import androidx.core.content.ContextCompat
+          import java.time.ZonedDateTime
+          import kotlinx.coroutines.CoroutineScope
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.SupervisorJob
+          import kotlinx.coroutines.cancel
+          import kotlinx.coroutines.delay
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.isActive
+          import kotlinx.coroutines.launch
+          import kotlinx.coroutines.withContext
+
+          const val ACTION_FIRE = "com.wakemind.app.FIRE"
+          const val EXTRA_ID = "alarm_id"
+          private const val CHANNEL = "alarms"
+          private const val NOTE_ID = 41
+          private const val FALLBACK_NOTE_ID = 42
+
+          object Scheduler {
+            fun canBeExact(ctx: Context): Boolean =
+              Build.VERSION.SDK_INT < 31 ||
+                ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+            private fun pending(ctx: Context, id: Long): PendingIntent = PendingIntent.getBroadcast(
+              ctx, id.toInt(),
+              Intent(ctx, AlarmReceiver::class.java).setAction(ACTION_FIRE).putExtra(EXTRA_ID, id),
+              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            fun cancel(ctx: Context, id: Long) {
+              ctx.getSystemService(AlarmManager::class.java).cancel(pending(ctx, id))
+            }
+
+            fun apply(ctx: Context, alarm: Alarm) {
+              if (!alarm.enabled) return cancel(ctx, alarm.id)
+              val manager = ctx.getSystemService(AlarmManager::class.java)
+              val at = nextTrigger(alarm.hour, alarm.minute, alarm.days, ZonedDateTime.now())
+                .toInstant().toEpochMilli()
+              val pi = pending(ctx, alarm.id)
+              val show = PendingIntent.getActivity(
+                ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+              )
+              try {
+                if (canBeExact(ctx)) manager.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pi)
+                else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+              } catch (e: SecurityException) {
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+              }
+            }
+          }
+
+          class AlarmReceiver : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+              val ctx = context.applicationContext
+              val id = intent.getLongExtra(EXTRA_ID, 0)
+              val fired = intent.action == ACTION_FIRE
+              if (fired) {
+                try {
+                  AlarmService.start(ctx, id)
+                } catch (e: Exception) {
+                  Log.e("WakeMind", "Service start blocked", e)
+                  runCatching {
+                    ctx.getSystemService(NotificationManager::class.java)
+                      .notify(FALLBACK_NOTE_ID, alarmNotification(ctx, id))
+                  }
+                }
+              }
+              val result = goAsync()
+              ioScope.launch {
+                try {
+                  val dao = Db.get(ctx).dao()
+                  if (fired) {
+                    dao.alarm(id)?.let {
+                      if (it.days == 0) dao.disable(id) else Scheduler.apply(ctx, it)
+                    }
+                  } else dao.enabledAlarms().forEach { Scheduler.apply(ctx, it) }
+                } catch (e: Exception) {
+                  Log.e("WakeMind", "Reschedule failed", e)
+                } finally {
+                  result.finish()
+                }
+              }
+            }
+          }
+
+          fun alarmNotification(ctx: Context, id: Long): Notification {
+            val channel = NotificationChannel(CHANNEL, "Ringing alarms", NotificationManager.IMPORTANCE_HIGH)
+            channel.setSound(null, null)
+            channel.enableVibration(false)
+            channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val open = PendingIntent.getActivity(
+              ctx, id.toInt(),
+              Intent(ctx, AlarmActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_ID, id),
+              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            return NotificationCompat.Builder(ctx, CHANNEL)
+              .setSmallIcon(R.drawable.ic_alarm)
+              .setContentTitle("Time to wake up")
+              .setContentText("Tap to complete your challenges")
+              .setCategory(NotificationCompat.CATEGORY_ALARM)
+              .setPriority(NotificationCompat.PRIORITY_MAX)
+              .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+              .setOngoing(true)
+              .setOnlyAlertOnce(true)
+              .setContentIntent(open)
+              .setFullScreenIntent(open, true)
+              .build()
+          }
+
+          data class Ring(val alarm: Alarm, val eventId: Long, val startedAt: Long)
+
+          class AlarmService : Service() {
+            companion object {
+              val active = MutableStateFlow<Ring?>(null)
+              private var instance: AlarmService? = null
+
+              fun start(ctx: Context, id: Long) = ContextCompat.startForegroundService(
+                ctx, Intent(ctx, AlarmService::class.java).putExtra(EXTRA_ID, id)
+              )
+
+              fun complete(ms: Long, count: Int, mistakes: Int) {
+                instance?.finishAlarm(ms, count, mistakes)
+              }
+            }
+
+            private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+            private var ringing = false
+            private var player: MediaPlayer? = null
+            private var tone: ToneGenerator? = null
+            private var vibrator: Vibrator? = null
+            private var wakeLock: PowerManager.WakeLock? = null
+            private var oldVolume: Int? = null
+            private lateinit var audio: AudioManager
+
+            override fun onBind(intent: Intent?): IBinder? = null
+
+            override fun onCreate() {
+              super.onCreate()
+              instance = this
+              audio = getSystemService(AudioManager::class.java)
+            }
+
+            override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+              val id = intent?.getLongExtra(EXTRA_ID, 0) ?: 0
+              val shownId = active.value?.alarm?.id ?: id
+              ServiceCompat.startForeground(
+                this, NOTE_ID, alarmNotification(this, shownId),
+                if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
+              )
+              getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTE_ID)
+              if (ringing) return START_REDELIVER_INTENT
+              ringing = true
+              wakeLock = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WakeMind:alarm")
+                .apply { acquire(3 * 60 * 60 * 1000L) }
+              scope.launch {
+                val now = System.currentTimeMillis()
+                val (alarm, eventId) = withContext(Dispatchers.IO) {
+                  runCatching {
+                    val dao = Db.get(this@AlarmService).dao()
+                    val a = dao.alarm(id) ?: Alarm(id = id)
+                    Pair(a, dao.addEvent(WakeEvent(alarmId = id, name = a.name, ringAt = now)))
+                  }.getOrElse { Pair(Alarm(id = id), 0L) }
+                }
+                active.value = Ring(alarm, eventId, now)
+                play(alarm)
+              }
+              return START_REDELIVER_INTENT
+            }
+
+            private suspend fun play(alarm: Alarm) {
+              oldVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+              val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+              val wanted = (max * alarm.volume / 100f).toInt().coerceIn(1, max)
+              keepVolume(wanted)
+              val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+              val sounds = listOfNotNull(
+                alarm.ringtone.takeIf { it.isNotEmpty() }?.let { Uri.parse(it) },
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+              )
+              for (uri in sounds) {
+                val p = MediaPlayer()
+                val ok = runCatching {
+                  p.setAudioAttributes(attributes)
+                  p.setDataSource(this, uri)
+                  p.isLooping = true
+                  p.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK)
+                  p.prepare()
+                  if (alarm.gradual) p.setVolume(0.05f, 0.05f)
+                  p.start()
+                }.isSuccess
+                if (ok) {
+                  player = p
+                  break
+                }
+                p.release()
+              }
+              if (player == null) {
+                tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
+              }
+              if (alarm.vibrate) {
+                @Suppress("DEPRECATION")
+                vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 400), 0), attributes)
+              }
+              var second = 0
+              while (scope.isActive) {
+                keepVolume(wanted)
+                if (alarm.gradual && second <= 30) {
+                  val v = (0.05f + second / 30f).coerceAtMost(1f)
+                  player?.setVolume(v, v)
+                }
+                tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 800)
+                // Newer Android versions allow ongoing notifications to be swiped away.
+                if (second % 5 == 4 && !AlarmActivity.visible) {
+                  getSystemService(NotificationManager::class.java)
+                    .notify(NOTE_ID, alarmNotification(this, alarm.id))
+                }
+                second++
+                delay(1000)
+              }
+            }
+
+            private fun keepVolume(level: Int) {
+              runCatching {
+                if (audio.getStreamVolume(AudioManager.STREAM_ALARM) != level)
+                  audio.setStreamVolume(AudioManager.STREAM_ALARM, level, 0)
+              }
+            }
+
+            private fun finishAlarm(ms: Long, count: Int, mistakes: Int) {
+              val ring = active.value ?: return
+              val dao = Db.get(this).dao()
+              ioScope.launch {
+                runCatching {
+                  dao.finishEvent(ring.eventId, System.currentTimeMillis(), ms, count, mistakes)
+                }
+              }
+              active.value = null
+              ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+              stopSelf()
+            }
+
+            override fun onDestroy() {
+              scope.cancel()
+              player?.let { p ->
+                runCatching { p.stop() }
+                p.release()
+              }
+              tone?.release()
+              vibrator?.cancel()
+              oldVolume?.let { v ->
+                runCatching { audio.setStreamVolume(AudioManager.STREAM_ALARM, v, 0) }
+              }
+              wakeLock?.let { if (it.isHeld) it.release() }
+              active.value = null
+              instance = null
+              super.onDestroy()
+            }
+          }
+          EOF
+          cat > AlarmActivity.kt <<'EOF'
+          package com.wakemind.app
+
+          import android.Manifest
+          import android.content.Context
+          import android.content.pm.PackageManager
+          import android.hardware.Sensor
+          import android.hardware.SensorEvent
+          import android.hardware.SensorEventListener
+          import android.hardware.SensorManager
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.SystemClock
+          import android.view.KeyEvent
+          import android.view.WindowManager
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.BackHandler
+          import androidx.activity.compose.setContent
+          import androidx.activity.enableEdgeToEdge
+          import androidx.compose.animation.AnimatedContent
+          import androidx.compose.animation.core.RepeatMode
+          import androidx.compose.animation.core.animateFloat
+          import androidx.compose.animation.core.infiniteRepeatable
+          import androidx.compose.animation.core.rememberInfiniteTransition
+          import androidx.compose.animation.core.tween
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.text.KeyboardOptions
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.CheckCircle
+          import androidx.compose.material.icons.filled.Notifications
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.scale
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.input.KeyboardCapitalization
+          import androidx.compose.ui.text.input.KeyboardType
+          import androidx.compose.ui.text.style.TextAlign
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import androidx.compose.ui.viewinterop.AndroidView
+          import androidx.core.content.ContextCompat
+          import androidx.lifecycle.Lifecycle
+          import androidx.lifecycle.LifecycleEventObserver
+          import androidx.lifecycle.compose.LocalLifecycleOwner
+          import com.google.zxing.ResultPoint
+          import com.journeyapps.barcodescanner.BarcodeCallback
+          import com.journeyapps.barcodescanner.BarcodeResult
+          import com.journeyapps.barcodescanner.DecoratedBarcodeView
+          import java.util.Date
+          import kotlin.math.sqrt
+          import kotlinx.coroutines.delay
+
+          class AlarmActivity : ComponentActivity() {
+            companion object { @Volatile var visible = false }
+
+            override fun onCreate(savedInstanceState: Bundle?) {
+              super.onCreate(savedInstanceState)
+              if (Build.VERSION.SDK_INT >= 27) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+              } else {
+                @Suppress("DEPRECATION")
+                window.addFlags(
+                  WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+              }
+              window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+              enableEdgeToEdge()
+              if (AlarmService.active.value == null) {
+                runCatching { AlarmService.start(this, intent.getLongExtra(EXTRA_ID, 0)) }
+              }
+              setContent {
+                val settings by remember { Prefs.flow(this) }.collectAsState(initial = null)
+                WakeTheme(settings?.theme ?: 1) {
+                  Surface(Modifier.fillMaxSize()) {
+                    BackHandler { }
+                    val ring by AlarmService.active.collectAsState()
+                    var session by remember { mutableStateOf<Ring?>(null) }
+                    var done by remember { mutableStateOf(false) }
+                    LaunchedEffect(ring) {
+                      val current = ring
+                      if (current != null) {
+                        if (current != session) done = false
+                        session = current
+                      } else if (session != null && !done) finish()
+                    }
+                    LaunchedEffect(done) {
+                      if (done) {
+                        delay(2500)
+                        finish()
+                      }
+                    }
+                    val s = session
+                    val config = settings
+                    when {
+                      done -> Success()
+                      s == null || config == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        CircularProgressIndicator()
+                      }
+                      else -> key(s.eventId, s.startedAt) {
+                        AlarmFlow(s.alarm, config.qr) { ms, count, mistakes ->
+                          done = true
+                          AlarmService.complete(ms, count, mistakes)
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            override fun onResume() {
+              super.onResume()
+              visible = true
+            }
+
+            override fun onPause() {
+              visible = false
+              super.onPause()
+            }
+
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean = when (event.keyCode) {
+              KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_MUTE -> true
+              else -> super.dispatchKeyEvent(event)
+            }
+          }
+
+          fun hasCamera(ctx: Context): Boolean =
+            ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) &&
+              ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+          @Composable
+          private fun Success() {
+            Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+              Icon(Icons.Filled.CheckCircle, null, Modifier.size(110.dp), tint = MaterialTheme.colorScheme.primary)
+              Spacer(Modifier.height(20.dp))
+              Text("You're awake", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+              Text("Good morning", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+          }
+
+          @Composable
+          private fun AlarmFlow(alarm: Alarm, qr: String, onDone: (Long, Int, Int) -> Unit) {
+            val ctx = LocalContext.current
+            var startedAt by remember { mutableStateOf<Long?>(null) }
+            val begin = startedAt
+            if (begin == null) {
+              RingScreen(alarm) { startedAt = SystemClock.elapsedRealtime() }
+              return
+            }
+            val queue = remember {
+              val sensors = ctx.getSystemService(SensorManager::class.java)
+              val available = ChallengeType.entries.toMutableSet()
+              if (qr.isEmpty() || !hasCamera(ctx)) available.remove(ChallengeType.QR)
+              if (sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) == null) available.remove(ChallengeType.SHAKE)
+              mutableStateListOf<ChallengeType>().apply { addAll(Challenges.plan(alarm, available)) }
+            }
+            var index by remember { mutableIntStateOf(0) }
+            var mistakes by remember { mutableIntStateOf(0) }
+            var attempt by remember { mutableIntStateOf(0) }
+            val type = queue[index]
+            val challenge = remember(index, attempt, type) {
+              Challenges.create(type, alarm.difficulty, qr)
+            }
+            Column(
+              Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+              Arrangement.spacedBy(20.dp)
+            ) {
+              Text(
+                "Challenge ${index + 1} of ${queue.size}",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+              )
+              LinearProgressIndicator(
+                progress = { index / queue.size.toFloat() },
+                modifier = Modifier.fillMaxWidth().height(8.dp)
+              )
+              Text(type.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+              if (attempt > 0) {
+                Text("Not quite. Here is another try.", color = MaterialTheme.colorScheme.error)
+              }
+              AnimatedContent(challenge, label = "challenge") { c ->
+                ChallengeView(
+                  c,
+                  onRight = {
+                    if (c === challenge) {
+                      if (index + 1 >= queue.size) {
+                        onDone(SystemClock.elapsedRealtime() - begin, queue.size, mistakes)
+                      } else {
+                        attempt = 0
+                        index++
+                      }
+                    }
+                  },
+                  onWrong = {
+                    if (c === challenge) {
+                      mistakes++
+                      attempt++
+                    }
+                  }
+                )
+              }
+              if (type == ChallengeType.QR || type == ChallengeType.SHAKE) {
+                TextButton(onClick = {
+                  queue[index] = ChallengeType.MATH
+                  queue.addAll(index + 1, listOf(ChallengeType.MATH, ChallengeType.MATH))
+                  attempt = 0
+                }) { Text("Can't do this? Swap it for 3 maths questions") }
+              }
+            }
+          }
+
+          @Composable
+          private fun RingScreen(alarm: Alarm, onStart: () -> Unit) {
+            val ctx = LocalContext.current
+            var now by remember { mutableStateOf(Date()) }
+            LaunchedEffect(Unit) {
+              while (true) {
+                now = Date()
+                delay(1000)
+              }
+            }
+            val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
+              0.9f, 1.12f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "scale"
+            )
+            Column(
+              Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(28.dp),
+              Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+              Alignment.CenterHorizontally
+            ) {
+              Icon(
+                Icons.Filled.Notifications, null,
+                Modifier.size(110.dp).scale(pulse), tint = MaterialTheme.colorScheme.primary
+              )
+              Text(
+                android.text.format.DateFormat.getTimeFormat(ctx).format(now),
+                fontSize = 60.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+              )
+              Text(alarm.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+              Text(
+                "${alarm.count} × ${difficultyNames[alarm.difficulty]} to stop the alarm",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+              Button(onStart, Modifier.fillMaxWidth().height(60.dp)) { Text("Start challenges", fontSize = 18.sp) }
+            }
+          }
+
+          @Composable
+          private fun ChallengeView(c: Challenge, onRight: () -> Unit, onWrong: () -> Unit) {
+            val check: (String) -> Unit = { if (it.trim() == c.answer) onRight() else onWrong() }
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+              when {
+                c.type == ChallengeType.QR -> {
+                  var wrongCode by remember { mutableStateOf(false) }
+                  Text(if (wrongCode) "That is a different code. Find the registered one." else c.prompt)
+                  QrScanner(Modifier.fillMaxWidth().height(340.dp)) {
+                    if (it == c.answer) onRight() else wrongCode = true
+                  }
+                }
+                c.type == ChallengeType.SHAKE -> ShakeView(c.target, onRight)
+                c.options.isNotEmpty() -> {
+                  Prompt(c.prompt)
+                  c.options.forEach { option ->
+                    OutlinedButton({ check(option) }, Modifier.fillMaxWidth().height(52.dp)) { Text(option) }
+                  }
+                }
+                c.type == ChallengeType.MEMORY -> {
+                  var hidden by remember { mutableStateOf(false) }
+                  LaunchedEffect(Unit) {
+                    delay(2000L + c.answer.length * 450L)
+                    hidden = true
+                  }
+                  Prompt(if (hidden) "Enter the number you saw" else c.prompt.chunked(1).joinToString(" "))
+                  if (hidden) AnswerBox(true, check)
+                }
+                else -> {
+                  if (c.type == ChallengeType.TYPING) Text("Type this exactly, including capitals and punctuation:")
+                  Prompt(c.prompt)
+                  AnswerBox(c.type != ChallengeType.TYPING, check)
+                }
+              }
+            }
+          }
+
+          @Composable
+          private fun Prompt(text: String) {
+            Card(Modifier.fillMaxWidth()) {
+              Text(
+                text, Modifier.fillMaxWidth().padding(24.dp),
+                fontSize = if (text.length < 24) 32.sp else 20.sp,
+                lineHeight = if (text.length < 24) 40.sp else 28.sp,
+                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center
+              )
+            }
+          }
+
+          @Composable
+          private fun AnswerBox(numeric: Boolean, submit: (String) -> Unit) {
+            var text by remember { mutableStateOf("") }
+            OutlinedTextField(
+              text, { text = it }, Modifier.fillMaxWidth(),
+              label = { Text("Your answer") },
+              singleLine = numeric,
+              keyboardOptions = KeyboardOptions(
+                keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false
+              )
+            )
+            Button({ submit(text) }, Modifier.fillMaxWidth().height(54.dp), enabled = text.isNotBlank()) {
+              Text("Check answer")
+            }
+          }
+
+          @Composable
+          private fun ShakeView(target: Int, onRight: () -> Unit) {
+            val ctx = LocalContext.current
+            var count by remember { mutableIntStateOf(0) }
+            val finish by rememberUpdatedState(onRight)
+            DisposableEffect(Unit) {
+              val manager = ctx.getSystemService(SensorManager::class.java)
+              var last = 0L
+              val listener = object : SensorEventListener {
+                override fun onSensorChanged(e: SensorEvent) {
+                  val g = sqrt(
+                    e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]
+                  ) / SensorManager.GRAVITY_EARTH
+                  val now = SystemClock.elapsedRealtime()
+                  if (g > 1.9f && now - last > 250 && count < target) {
+                    last = now
+                    count++
+                    if (count == target) finish()
+                  }
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+              }
+              manager.registerListener(
+                listener, manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), SensorManager.SENSOR_DELAY_GAME
+              )
+              onDispose { manager.unregisterListener(listener) }
+            }
+            Prompt("$count / $target")
+            Text("Hold the phone firmly and shake it.")
+          }
+
+          @Composable
+          @Composable
+          fun QrScanner(modifier: Modifier, onScan: (String) -> Unit) {
+            val lifecycleOwner = LocalLifecycleOwner.current
+            val latestScan by rememberUpdatedState(onScan)
+            val scanner = remember { DecoratedBarcodeView(LocalContext.current) }
+            AndroidView(
+              factory = { scanner.apply {
+                setStatusText("Point the camera at your registered QR code")
+                decodeContinuous(object : BarcodeCallback {
+                  override fun barcodeResult(result: BarcodeResult?) {
+                    result?.text?.let { latestScan(it) }
+                  }
+                  override fun possibleResultPoints(resultPoints: MutableList<ResultPoint>?) = Unit
+                })
+              } },
+              modifier = modifier
+            )
+            DisposableEffect(lifecycleOwner, scanner) {
+              val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                  Lifecycle.Event.ON_RESUME -> scanner.resume()
+                  Lifecycle.Event.ON_PAUSE -> scanner.pause()
+                  else -> Unit
+                }
+              }
+              lifecycleOwner.lifecycle.addObserver(observer)
+              onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                scanner.pause()
+              }
+            }
+          }
+          EOF
+
+      - name: Write main screen and theme
+        run: |
+          cd WakeMind/app/src/main/java/com/wakemind/app
+          cat > MainActivity.kt <<'EOF'
+          package com.wakemind.app
+
+          import android.Manifest
+          import android.app.AlarmManager
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.Settings
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.text.KeyboardOptions
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.Add
+          import androidx.compose.material.icons.filled.Delete
+          import androidx.compose.material.icons.filled.Settings
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.input.KeyboardType
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.lifecycleScope
+          import kotlinx.coroutines.launch
+
+          class MainActivity : ComponentActivity() {
+            private val notificationPermission = registerForActivityResult(
+              ActivityResultContracts.RequestPermission()
+            ) { }
+
+            override fun onCreate(savedInstanceState: Bundle?) {
+              super.onCreate(savedInstanceState)
+              if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+              ) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+
+              setContent {
+                val settings by Prefs.flow(this).collectAsState(initial = AppSettings())
+                val alarms by Db.get(this).dao().alarms().collectAsState(initial = emptyList())
+                LaunchedEffect(alarms) {
+                  alarms.forEach { alarm -> if (alarm.enabled) Scheduler.apply(this@MainActivity, alarm) else Scheduler.cancel(this@MainActivity, alarm.id) }
+                }
+                WakeTheme(settings.theme) {
+                  HomeScreen(
+                    alarms = alarms,
+                    settings = settings,
+                    onSaveAlarm = { alarm -> lifecycleScope.launch {
+                      val id = Db.get(this@MainActivity).dao().save(alarm)
+                      val saved = alarm.copy(id = if (alarm.id == 0L) id else alarm.id)
+                      Scheduler.apply(this@MainActivity, saved)
+                    } },
+                    onDelete = { alarm -> lifecycleScope.launch {
+                      Db.get(this@MainActivity).dao().delete(alarm)
+                      Scheduler.cancel(this@MainActivity, alarm.id)
+                    } },
+                    onToggle = { alarm, enabled -> lifecycleScope.launch {
+                      val changed = alarm.copy(enabled = enabled)
+                      Db.get(this@MainActivity).dao().save(changed)
+                      if (enabled) Scheduler.apply(this@MainActivity, changed) else Scheduler.cancel(this@MainActivity, alarm.id)
+                    } },
+                    onSettings = { updated -> lifecycleScope.launch { Prefs.save(this@MainActivity, updated) } },
+                    onExactAlarm = { requestExactAlarmPermission() }
+                  )
+                }
+              }
+            }
+
+            private fun requestExactAlarmPermission() {
+              if (Build.VERSION.SDK_INT >= 31 && !getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) {
+                runCatching {
+                  startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+                }
+              }
+            }
+          }
+
+          @Composable
+          private fun HomeScreen(
+            alarms: List<Alarm>,
+            settings: AppSettings,
+            onSaveAlarm: (Alarm) -> Unit,
+            onDelete: (Alarm) -> Unit,
+            onToggle: (Alarm, Boolean) -> Unit,
+            onSettings: (AppSettings) -> Unit,
+            onExactAlarm: () -> Unit
+          ) {
+            var showAdd by remember { mutableStateOf(false) }
+            var showSettings by remember { mutableStateOf(false) }
+            Scaffold(
+              topBar = {
+                TopAppBar(
+                  title = { Column {
+                    Text("WakeMind", fontWeight = FontWeight.Bold)
+                    Text("Wake up. Think. Begin.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  } },
+                  actions = { IconButton(onClick = { showSettings = true }) { Icon(Icons.Filled.Settings, "Settings") } }
+                )
+              },
+              floatingActionButton = {
+                FloatingActionButton(onClick = { showAdd = true }) { Icon(Icons.Filled.Add, "Add alarm") }
+              }
+            ) { padding ->
+              Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+                Card(Modifier.fillMaxWidth()) {
+                  Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Make mornings count", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Create an alarm that stays on until you complete your wake-up challenges.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("YOUR ALARMS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(8.dp))
+                if (alarms.isEmpty()) {
+                  Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Text("No alarms yet. Tap + to create your first alarm.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  }
+                } else {
+                  LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
+                    items(alarms, key = { it.id }) { alarm ->
+                      Card(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                          Column(Modifier.weight(1f)) {
+                            Text("%02d:%02d".format(alarm.hour, alarm.minute), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                            Text(alarm.name, style = MaterialTheme.typography.titleMedium)
+                            Text("${alarm.count} challenges · ${difficultyNames[alarm.difficulty]}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                          }
+                          Switch(checked = alarm.enabled, onCheckedChange = { onToggle(alarm, it) })
+                          IconButton(onClick = { onDelete(alarm) }) { Icon(Icons.Filled.Delete, "Delete alarm", tint = MaterialTheme.colorScheme.error) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            if (showAdd) AlarmEditor(onDismiss = { showAdd = false }, onSave = { onSaveAlarm(it); showAdd = false })
+            if (showSettings) SettingsDialog(settings, onDismiss = { showSettings = false }, onSave = onSettings, onExactAlarm = onExactAlarm)
+          }
+
+          @Composable
+          private fun AlarmEditor(onDismiss: () -> Unit, onSave: (Alarm) -> Unit) {
+            var hour by remember { mutableStateOf("07") }
+            var minute by remember { mutableStateOf("00") }
+            var name by remember { mutableStateOf("Wake up") }
+            var count by remember { mutableIntStateOf(3) }
+            var difficulty by remember { mutableIntStateOf(1) }
+            var vibrate by remember { mutableStateOf(true) }
+            var gradual by remember { mutableStateOf(true) }
+            var repeatDays by remember { mutableIntStateOf(0) }
+            val dayNames = listOf("M", "T", "W", "T", "F", "S", "S")
+            AlertDialog(
+              onDismissRequest = onDismiss,
+              title = { Text("New alarm") },
+              text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                  OutlinedTextField(name, { name = it }, label = { Text("Alarm name") }, singleLine = true)
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(hour, { hour = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text("Hour (0–23)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    Text(":")
+                    OutlinedTextField(minute, { minute = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text("Minute") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                  }
+                  Text("Repeat days (none = one time)", style = MaterialTheme.typography.labelMedium)
+                  Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    dayNames.forEachIndexed { i, day ->
+                      FilterChip(selected = (repeatDays and (1 shl i)) != 0, onClick = { repeatDays = repeatDays xor (1 shl i) }, label = { Text(day) })
+                    }
+                  }
+                  Text("Challenges: $count")
+                  Slider(value = count.toFloat(), onValueChange = { count = it.toInt().coerceIn(1, 10) }, valueRange = 1f..10f, steps = 8)
+                  Text("Difficulty: ${difficultyNames[difficulty]}")
+                  SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    difficultyNames.forEachIndexed { i, label ->
+                      SegmentedButton(selected = difficulty == i, onClick = { difficulty = i }, shape = SegmentedButtonDefaults.itemShape(i, difficultyNames.size)) { Text(label.take(1)) }
+                    }
+                  }
+                  Row(verticalAlignment = Alignment.CenterVertically) { Text("Vibration", Modifier.weight(1f)); Switch(vibrate, { vibrate = it }) }
+                  Row(verticalAlignment = Alignment.CenterVertically) { Text("Gradual volume", Modifier.weight(1f)); Switch(gradual, { gradual = it }) }
+                }
+              },
+              confirmButton = {
+                TextButton(onClick = {
+                  val h = hour.toIntOrNull(); val m = minute.toIntOrNull()
+                  if (h != null && m != null && h in 0..23 && m in 0..59 && name.isNotBlank()) {
+                    onSave(Alarm(hour = h, minute = m, days = repeatDays, name = name.trim(), count = count, difficulty = difficulty, vibrate = vibrate, gradual = gradual))
+                  }
+                }) { Text("Save") }
+              },
+              dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+            )
+          }
+
+          @Composable
+          private fun SettingsDialog(settings: AppSettings, onDismiss: () -> Unit, onSave: (AppSettings) -> Unit, onExactAlarm: () -> Unit) {
+            var theme by remember(settings) { mutableIntStateOf(settings.theme) }
+            var qr by remember(settings) { mutableStateOf(settings.qr) }
+            AlertDialog(
+              onDismissRequest = onDismiss,
+              title = { Text("Settings") },
+              text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                  Text("Appearance")
+                  SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf("System", "Dark", "Light").forEachIndexed { i, label ->
+                      SegmentedButton(selected = theme == i, onClick = { theme = i }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
+                    }
+                  }
+                  OutlinedTextField(qr, { qr = it }, Modifier.fillMaxWidth(), label = { Text("Registered QR code") }, supportingText = { Text("Optional: scan this exact text to dismiss a QR challenge.") })
+                  OutlinedButton(onClick = onExactAlarm, Modifier.fillMaxWidth()) { Text("Allow exact alarms") }
+                }
+              },
+              confirmButton = { TextButton(onClick = { onSave(settings.copy(theme = theme, qr = qr)); onDismiss() }) { Text("Save") } },
+              dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+            )
+          }
+
+          @Composable
+          fun WakeTheme(theme: Int, content: @Composable () -> Unit) {
+            val dark = when (theme) {
+              1 -> true
+              2 -> false
+              else -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+            val colors = if (dark) darkColorScheme(
+              primary = androidx.compose.ui.graphics.Color(0xFFA78BFA),
+              secondary = androidx.compose.ui.graphics.Color(0xFF60A5FA),
+              background = androidx.compose.ui.graphics.Color(0xFF0A1024),
+              surface = androidx.compose.ui.graphics.Color(0xFF111A32)
+            ) else lightColorScheme(
+              primary = androidx.compose.ui.graphics.Color(0xFF6750A4),
+              secondary = androidx.compose.ui.graphics.Color(0xFF4267A5)
+            )
+            MaterialTheme(colorScheme = colors, content = content)
+          }
+          EOF
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        run: |
+          cd WakeMind
+          gradle wrapper --gradle-version 8.9
+          chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
+      - name: Publish APK release
+        if: success() && github.ref_name == github.event.repository.default_branch
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: wakemind-${{ github.run_number }}
+          name: WakeMind build ${{ github.run_number }}
+          files: WakeMind/app/build/outputs/apk/debug/app-debug.apk
+          body: Automatically built WakeMind APK. Install the APK on an Android device.
